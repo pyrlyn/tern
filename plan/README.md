@@ -30,6 +30,11 @@ M3 Max) remains the earlier Apple Silicon goal; new work uses the **`>= 2x`**
 bars above.
 
 
+Historical: the original Zig LLM inference engine plan, moved here from `listepo/workspace`, is in
+[docs/history/zig-llm-inference-plan.md](../docs/history/zig-llm-inference-plan.md). It is
+superseded by the plan above.
+
+
 ## MoE, SSD expert streaming and DSpark block drafts (T10 to T27)
 
 Goal for this track: **2x Atomic Engine** (published 105.71 tok/s, Inkling 2 Mini IQ2_M + DSpark,
