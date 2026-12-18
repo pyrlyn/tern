@@ -1,3 +1,10 @@
+---
+title: Zig LLM inference engine plan (historical)
+tags:
+  - tern
+  - spec
+---
+
 > **Historical document.** This is the original planning document for a Zig LLM inference
 > engine, first merged into `listepo/workspace` on 2026-11-23
 > ([listepo/workspace#15](https://github.com/listepo/workspace/pull/15)). tern grew out of it

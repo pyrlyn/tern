@@ -1,3 +1,10 @@
+---
+title: Backend abstraction
+tags:
+  - tern
+  - spec
+---
+
 # Backend abstraction
 
 Design only: the compile-time backend interface, how a backend is selected, the memory model, a Zig signature sketch, and a reuse / port / rewrite analysis of the current Metal/Zig tree. Platform goals, performance baselines and the `>= 2x` bar live in a separate plan PR (`docs/cross-platform-plan` branch) and are out of scope here.
@@ -134,7 +141,7 @@ pub const CommandBuffer = struct {
 ### Port (algorithm stays, source does not)
 
 - `src/kernels.metal` — every compute kernel: `embed` / `embed_a4`, `add_rmsnorm`, ternary GEMV / lane GEMM / 8-token and 32-token tiles / `gemm_reduce`, 4-bit `gemm_a4_*`, `swiglu`, GDN chain (`gdn_conv`, `gdn_qk_norm`, `gdn_step` / `gdn_step_sg`, `gdn_out_norm`), attention (`attn_prep`, `attn_scores`, `attn_softmax` / `_sg`, `attn_out` / `_sg`), `argmax`, `touch_pages`, `probe_mem_sg`. Numeric contract stays: integer unpack of ternary (or 4-bit affine) weights, exact -1/0/+1, float sums, half storage, same summation order until a measured token check allows a change ([plan/README.md](../plan/README.md)).
-- Lane-split ("sg") kernels and the tiled GEMM that uses 8×8 matrix intrinsics (see [README.md](../README.md) and [REPORT.md](../REPORT.md)) need backend-native equivalents: Metal SIMD-groups, CUDA warps / tensor cores, Vulkan subgroups / cooperative matrix. These are ports of the algorithm, not copy-paste of MSL.
+- Lane-split ("sg") kernels and the tiled GEMM that uses 8×8 matrix intrinsics (see [README.md](../README.md) and [[REPORT|REPORT.md]]) need backend-native equivalents: Metal SIMD-groups, CUDA warps / tensor cores, Vulkan subgroups / cooperative matrix. These are ports of the algorithm, not copy-paste of MSL.
 - `touch_pages` and the memory-floor probe become backend-specific, same purpose.
 
 ### Rewrite from scratch

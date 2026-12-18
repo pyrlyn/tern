@@ -1,3 +1,10 @@
+---
+title: Report: measurements and the gap to the goals
+tags:
+  - tern
+  - reference
+---
+
 # Report
 
 State on 2026-11-23, after the draft model went into the engine (`--draft`, off by default) and
