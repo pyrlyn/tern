@@ -1,9 +1,16 @@
+---
+title: Research: 37 techniques for fast LLM inference
+tags:
+  - tern
+  - research
+---
+
 # Research: 37 techniques for fast LLM inference
 
 Scope: single-stream greedy generation of Ternary Bonsai 27B (Qwen3.5 27B hybrid, 2-bit ternary
 weights) on an M3 Max (40-core GPU, 64 GB, no SME: `hw.optional.arm.FEAT_SME: 0`), plus the
 server-GPU case as theory. The earlier survey was lost; this one is rebuilt from the sources and
-from measurements made in this repository (see [REPORT.md](REPORT.md)).
+from measurements made in this repository (see [[REPORT|REPORT.md]]).
 
 Each entry: what it is, whether it applies to the M3 Max, whether hand-written asm/C helps, and
 a source. Links were checked on 2026-11-22: arXiv ids by fetching the abstract page and comparing

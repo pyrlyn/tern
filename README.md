@@ -11,6 +11,8 @@ fork with SSD expert streaming). Atomic Engine's published figure is 105.71 toke
 is in [REPORT.md](REPORT.md); the survey of techniques is in [RESEARCH.md](RESEARCH.md); open
 work is in [plan/](plan/README.md).
 
+The documentation starts at [docs/Home.md](docs/Home.md).
+
 ## Build
 
 Needs Zig 0.17 and macOS with Metal. No other dependencies: Metal is called through the
