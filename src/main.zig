@@ -61,7 +61,7 @@ const Options = struct {
             const flag = args[a];
             const value = args[a + 1];
             if (std.mem.eql(u8, flag, "--eos")) {
-                _ = parseIds(value, &opt.eos);
+                _ = try parseIds(value, &opt.eos);
             } else if (std.mem.eql(u8, flag, "--lookahead")) {
                 opt.lookahead = @min(max_lookahead, @max(1, try std.fmt.parseInt(u32, value, 10)));
             } else if (std.mem.eql(u8, flag, "--prefill-batch")) {
@@ -86,24 +86,27 @@ const Options = struct {
             } else if (std.mem.eql(u8, flag, "--gemm-split")) {
                 opt.engine.gemm_split = try std.fmt.parseInt(u32, value, 10);
             } else if (std.mem.eql(u8, flag, "--gdn-sg")) {
-                opt.engine.gdn_sg = value[0] != '0';
+                opt.engine.gdn_sg = try parseBoolFlag(value);
             } else if (std.mem.eql(u8, flag, "--attn-sg")) {
                 opt.engine.attn_sg = try std.fmt.parseInt(u32, value, 10);
             } else if (std.mem.eql(u8, flag, "--draft")) {
                 opt.draft_path = value.ptr;
             } else if (std.mem.eql(u8, flag, "--gate")) {
-                opt.gate = value[0] != '0';
+                opt.gate = try parseBoolFlag(value);
             } else if (std.mem.eql(u8, flag, "--dump")) {
                 opt.dump_dir = value;
             } else usage();
         }
         if (a != args.len) usage();
         const bt = opt.engine.gemm_tokens;
+        if (bt == 0 or opt.engine.gemm_rows == 0 or opt.engine.gemv_rows == 0) return error.InvalidFlagValue;
         if (!opt.engine.gdn_sg) {
             if (spec_asked) return error.SpeculationNeedsGdnSg;
             opt.spec = 0;
         }
-        opt.engine.max_batch = @max(bt, (@max(opt.prefill_batch, opt.spec) + bt - 1) / bt * bt);
+        const need: u64 = @max(opt.prefill_batch, opt.spec);
+        const rounded = (need + bt - 1) / bt * bt;
+        opt.engine.max_batch = @max(bt, std.math.cast(u32, rounded) orelse return error.InvalidFlagValue);
         if (opt.draft_path != null and opt.spec < 2) return error.DraftNeedsSpeculation;
         return opt;
     }
@@ -121,7 +124,13 @@ const Options = struct {
     }
 };
 
-fn parseIds(text: []const u8, out: []u32) usize {
+fn parseBoolFlag(value: []const u8) !bool {
+    if (std.mem.eql(u8, value, "0")) return false;
+    if (std.mem.eql(u8, value, "1")) return true;
+    return error.InvalidFlagValue;
+}
+
+fn parseIds(text: []const u8, out: []u32) !usize {
     var n: usize = 0;
     var i: usize = 0;
     while (i < text.len and n < out.len) {
@@ -130,11 +139,32 @@ fn parseIds(text: []const u8, out: []u32) usize {
             continue;
         }
         var v: u32 = 0;
-        while (i < text.len and text[i] >= '0' and text[i] <= '9') : (i += 1) v = v * 10 + (text[i] - '0');
+        while (i < text.len and text[i] >= '0' and text[i] <= '9') : (i += 1) {
+            const mul = std.math.mul(u32, v, 10) catch return error.InvalidTokenId;
+            v = std.math.add(u32, mul, text[i] - '0') catch return error.InvalidTokenId;
+        }
         out[n] = v;
         n += 1;
     }
     return n;
+}
+
+fn validatePromptTokens(tokens: []const u32) !void {
+    for (tokens) |t| {
+        if (t >= cfg.vocab) return error.TokenOutOfRange;
+    }
+}
+
+fn prefillBatch(batch: u32, max_batch: u32, tile: u32, bt: u32, left: u32) u32 {
+    const cap = @min(batch, max_batch);
+    if (tile != 0 and @min(cap, left) >= tile) return @min(cap, left);
+    if (cap >= bt and left >= bt) return @min(cap, left) / bt * bt;
+    return 0;
+}
+
+fn decodeLastStep(n_prompt: u32, n_gen: u32) ?u32 {
+    if (n_gen == 0) return null;
+    return n_prompt + n_gen - 2;
 }
 
 fn usage() noreturn {
@@ -184,13 +214,8 @@ fn prefill(engine: *const Engine, drafter: ?*const DraftEngine, batch: u32, n_pr
         const cb = engine.queue.commandBuffer();
         const enc = cb.encoder();
         const left = n_prompt - 1 - step.*;
-        const tile = engine.gemm_tile;
-        if (tile != 0 and @min(batch, left) >= tile) {
-            const n = @min(batch, left);
-            engine.encodeBlock(enc, step.*, n);
-            step.* += n;
-        } else if (batch >= bt and left >= bt) {
-            const n = @min(engine.max_batch, left) / bt * bt;
+        const n = prefillBatch(batch, engine.max_batch, engine.gemm_tile, bt, left);
+        if (n != 0) {
             engine.encodeBlock(enc, step.*, n);
             step.* += n;
         } else {
@@ -325,8 +350,9 @@ fn profilePass(engine_in: Engine, path: [*:0]const u8, opt: Options, ids_path: [
     _ = fclose(ids_file);
     const tok = engine.tokens();
     const reps = 3;
-    const n_prompt: u32 = @intCast(parseIds(text[0..text_len], tok[0 .. opt.engine.max_ctx - 2 * reps - 2]));
+    const n_prompt: u32 = @intCast(try parseIds(text[0..text_len], tok[0 .. opt.engine.max_ctx - 2 * reps - 2]));
     if (n_prompt == 0) return error.EmptyPrompt;
+    try validatePromptTokens(tok[0..n_prompt]);
     var pos: u32 = 0;
     var fed: u32 = 0;
     _ = try prefill(&engine, &d, opt.prefill_batch, n_prompt, &pos, &fed);
@@ -464,8 +490,9 @@ pub fn main(init: std.process.Init) !void {
     const ids_file = fopen(args[3].ptr, "rb") orelse return error.IdsOpenFailed;
     const text_len = fread(&text, 1, text.len, ids_file);
     _ = fclose(ids_file);
-    const n_prompt: u32 = @intCast(parseIds(text[0..text_len], tok[0 .. max_ctx - 1]));
+    const n_prompt: u32 = @intCast(try parseIds(text[0..text_len], tok[0 .. max_ctx - 1]));
     if (n_prompt == 0) return error.EmptyPrompt;
+    try validatePromptTokens(tok[0..n_prompt]);
     const n_gen = @min(try std.fmt.parseInt(u32, args[4], 10), max_ctx - n_prompt);
 
     const t0 = now();
@@ -477,7 +504,7 @@ pub fn main(init: std.process.Init) !void {
     gpu_s += try prefill(&engine, if (drafter) |*d| d else null, opt.prefill_batch, n_prompt, &step, &fed);
     const t_prefilled = now();
 
-    if (opt.dump_dir) |dir| {
+    if (if (n_gen > 0) opt.dump_dir else null) |dir| {
         // Last prompt token piece by piece, dumping the residual stream after every layer.
         const pool = metal.Pool.push();
         defer pool.pop();
@@ -504,13 +531,13 @@ pub fn main(init: std.process.Init) !void {
     // command buffer commits them. With a draft model, the steps without a match are chained
     // passes of two (chain.zig), also up to `lookahead` in flight: the GPU accepts each one.
     // The gate times those passes against plain tokens and picks the way for the next stretch.
-    const last_step = n_prompt + n_gen - 2;
+    const maybe_last_step = decodeLastStep(n_prompt, n_gen);
     var ring: [max_lookahead]metal.CommandBuffer = undefined;
     var submitted: u32 = step;
     var done: u32 = step;
-    var t_first: f64 = 0;
-    var t_last: f64 = 0;
-    var n_out: u32 = if (opt.dump_dir != null) 1 else 0;
+    var t_first: f64 = if (maybe_last_step == null) t_prefilled else 0;
+    var t_last: f64 = if (maybe_last_step == null) t_prefilled else 0;
+    var n_out: u32 = if (opt.dump_dir != null and n_gen > 0) 1 else 0;
     // Tokens that arrived together with the first one; they are not part of the decode speed.
     var n_first: u32 = 1;
     if (n_out == 1) {
@@ -530,7 +557,8 @@ pub fn main(init: std.process.Init) !void {
     var gate = draft.Gate{};
     var pending: u32 = 0;
     var hold = false;
-    var stopped = false;
+    const last_step = maybe_last_step orelse 0;
+    var stopped = maybe_last_step == null;
     while (done <= last_step and !stopped) {
         if (spec and submitted == done) {
             hold = false;
@@ -666,7 +694,8 @@ pub fn main(init: std.process.Init) !void {
     }
 
     const ttft = t_first - t0;
-    const decode_tps = if (n_out > n_first) @as(f64, @floatFromInt(n_out - n_first)) / (t_last - t_first) else 0;
+    const prefill_tps = if (ttft > 0) @as(f64, @floatFromInt(n_prompt)) / ttft else 0;
+    const decode_tps = if (n_out > n_first and t_last > t_first) @as(f64, @floatFromInt(n_out - n_first)) / (t_last - t_first) else 0;
     _ = printf(
         "{\"engine\":\"tern\",\"device\":\"%s\",\"load_s\":%.3f,\"n_prompt\":%u,\"n_gen\":%u,\"ttft_s\":%.4f,\"prefill_s\":%.4f,\"prefill_tps\":%.2f,\"decode_tps\":%.2f,\"gpu_s\":%.3f,\"wall_s\":%.3f,\"lookahead\":%u,\"prefill_batch\":%u,\"spec\":[",
         engine.device.name(),
@@ -675,7 +704,7 @@ pub fn main(init: std.process.Init) !void {
         n_out,
         ttft,
         t_prefilled - t0,
-        @as(f64, @floatFromInt(n_prompt)) / ttft,
+        prefill_tps,
         decode_tps,
         gpu_s,
         t_last - t0,
@@ -697,4 +726,45 @@ pub fn main(init: std.process.Init) !void {
     );
     for (0..n_out) |i| _ = printf(if (i == 0) "%u" else ",%u", tok[n_prompt + i]);
     _ = printf("]}\n");
+}
+
+test "Options.parse rejects zero divisors and invalid boolean flags" {
+    const base = [_][:0]const u8{ "tern", "gen", "m.tern", "p.ids", "10" };
+    try std.testing.expectError(error.InvalidFlagValue, Options.parse(&(base ++ .{ "--gemm-tokens", "0" }), 5));
+    try std.testing.expectError(error.InvalidFlagValue, Options.parse(&(base ++ .{ "--gemm-rows", "0" }), 5));
+    try std.testing.expectError(error.InvalidFlagValue, Options.parse(&(base ++ .{ "--gemv-rows", "0" }), 5));
+    try std.testing.expectError(error.InvalidFlagValue, Options.parse(&(base ++ .{ "--gdn-sg", "" }), 5));
+    try std.testing.expectError(error.InvalidFlagValue, Options.parse(&(base ++ .{ "--gate", "" }), 5));
+    try std.testing.expectError(error.InvalidFlagValue, Options.parse(&(base ++ .{ "--gate", "2" }), 5));
+    try std.testing.expectError(error.InvalidTokenId, Options.parse(&(base ++ .{ "--eos", "99999999999" }), 5));
+
+    const ok = try Options.parse(&(base ++ .{ "--gdn-sg", "0", "--gate", "0", "--eos", "1,2" }), 5);
+    try std.testing.expect(!ok.engine.gdn_sg);
+    try std.testing.expect(!ok.gate);
+    try std.testing.expectEqual(@as(u32, 0), ok.spec);
+    try std.testing.expectEqual(@as(u32, 1), ok.eos[0]);
+    try std.testing.expectEqual(@as(u32, 2), ok.eos[1]);
+}
+
+test "parseIds rejects u32 overflow and validatePromptTokens rejects out-of-range ids" {
+    var out: [4]u32 = undefined;
+    try std.testing.expectError(error.InvalidTokenId, parseIds("99999999999", &out));
+    const n = try parseIds("0, 42, 248319", &out);
+    try std.testing.expectEqual(@as(usize, 3), n);
+    try std.testing.expectEqualSlices(u32, &.{ 0, 42, 248319 }, out[0..n]);
+    try validatePromptTokens(out[0..n]);
+    try std.testing.expectError(error.TokenOutOfRange, validatePromptTokens(&.{ 1, cfg.vocab }));
+}
+
+test "prefillBatch respects prefill-batch cap below gemm_tile" {
+    try std.testing.expectEqual(@as(u32, 8), prefillBatch(8, 32, 16, 4, 20));
+    try std.testing.expectEqual(@as(u32, 16), prefillBatch(16, 32, 16, 4, 20));
+    try std.testing.expectEqual(@as(u32, 0), prefillBatch(2, 32, 16, 4, 20));
+}
+
+test "decodeLastStep handles zero generated tokens without underflow" {
+    try std.testing.expectEqual(@as(?u32, null), decodeLastStep(1, 0));
+    try std.testing.expectEqual(@as(?u32, null), decodeLastStep(5, 0));
+    try std.testing.expectEqual(@as(?u32, 0), decodeLastStep(1, 1));
+    try std.testing.expectEqual(@as(?u32, 4), decodeLastStep(3, 3));
 }
