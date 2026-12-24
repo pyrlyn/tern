@@ -1,3 +1,10 @@
+---
+title: Cross-platform plan
+tags:
+  - tern
+  - spec
+---
+
 # Cross-platform plan
 
 Make tern a realistic alternative to the fastest local runtime on **macOS, Linux and Windows** for single-user greedy generation of Ternary Bonsai 27B (and the Qwen3.5-0.8B draft). This document is the product and measurement plan: platforms, baselines, the `>= 2x` bar, task breakdown, phases and the PR-only workflow.
@@ -12,13 +19,13 @@ Wording for this repository: write **`>= 2x`** in every PR description, overview
 
 For throughput (`decode_tps`, `prefill_tps`), `>= 2x` means at least twice the baseline tok/s. For TTFT, `>= 2x` means at most **half** the baseline seconds (twice as fast). `matches_mlx` remains true.
 
-The previous goal in [README.md](../README.md) / [REPORT.md](../REPORT.md) was +40% vs llama.cpp and MLX-LM, and only some prompts cleared it. This plan replaces that bar for new work against the per-platform baselines below. The +40% wording remains in the README as the earlier Apple Silicon goal.
+The previous goal in [README.md](../README.md) / [[REPORT|REPORT.md]] was +40% vs llama.cpp and MLX-LM, and only some prompts cleared it. This plan replaces that bar for new work against the per-platform baselines below. The +40% wording remains in the README as the earlier Apple Silicon goal.
 
 A second goal, recorded in [README.md](../README.md) and [plan/README.md](../plan/README.md), is to be twice as fast as [Atomic Engine](https://github.com/AtomicBot-ai/atomic-engine), a llama.cpp fork with SSD expert streaming. Their published figure is 105.71 tokens/s on a 48 GB M4 Max (Inkling 2 Mini IQ2_M with a DSpark draft model, 14 GiB budget). The models differ (this plan's harness is Ternary Bonsai 27B), so treat that figure as a named throughput target, not as a drop-in harness baseline.
 
 Until T1 produces a quiet-machine run, reported gaps use the existing interleaved figures and must be re-measured.
 
-This is a hard bar. On Apple Silicon, plain decode is already at the memory floor ([REPORT.md](../REPORT.md)): kernels alone cannot deliver `>= 2x` decode. Prefill on the current Metal path is still behind llama.cpp on the long prompts. On discrete NVIDIA GPUs, llama.cpp's CUDA path is mature. Treat `>= 2x` on all metrics as the acceptance criterion, and record honestly if a metric cannot be reached with a measured reason.
+This is a hard bar. On Apple Silicon, plain decode is already at the memory floor ([[REPORT|REPORT.md]]): kernels alone cannot deliver `>= 2x` decode. Prefill on the current Metal path is still behind llama.cpp on the long prompts. On discrete NVIDIA GPUs, llama.cpp's CUDA path is mature. Treat `>= 2x` on all metrics as the acceptance criterion, and record honestly if a metric cannot be reached with a measured reason.
 
 ## Workflow
 
@@ -32,13 +39,13 @@ This is a hard bar. On Apple Silicon, plain decode is already at the memory floo
 
 A baseline has to (1) actually run this model (Ternary Bonsai 27B, 2-bit ternary, Qwen3.5 hybrid attention / gated delta net; the same weights tern uses), (2) be realistic for **single-user** local decode and prefill, (3) be the **fastest** such runtime on that OS, on equivalent hardware. Server engines measured at high concurrency are not a substitute. Ollama is llama.cpp underneath and is not a separate baseline.
 
-tern's own measurements use the PrismML llama.cpp fork (PQ2_0 GGUF) and MLX-LM on the MLX 2-bit file, converted to `.tern` without changing weights ([README.md](../README.md), [REPORT.md](../REPORT.md)). Vendor material about the later **Bonsai 2** family (Hadamard rotation, PTQ1_0, etc.) is cited only for ecosystem facts (who ships binaries, which GGUF types exist). Acceptance runs stay on the model and files this repo already benches, unless the creator later switches the product model.
+tern's own measurements use the PrismML llama.cpp fork (PQ2_0 GGUF) and MLX-LM on the MLX 2-bit file, converted to `.tern` without changing weights ([README.md](../README.md), [[REPORT|REPORT.md]]). Vendor material about the later **Bonsai 2** family (Hadamard rotation, PTQ1_0, etc.) is cited only for ecosystem facts (who ships binaries, which GGUF types exist). Acceptance runs stay on the model and files this repo already benches, unless the creator later switches the product model.
 
 ### macOS (Apple Silicon, Metal)
 
 **Chosen baseline (strictest reading of "the faster"):** a **composite** of llama.cpp Metal (PrismML fork, PQ2_0) and MLX-LM. For each metric and each prompt, the baseline number is the **better** of the two engines on the same interleaved harness. tern must be `>= 2x` that number.
 
-Neither engine wins every column in the in-repo fourth run (`bench/results/compare_pass2.json`, [REPORT.md](../REPORT.md), 3 rounds, medians, load 15.7–88.6, GPU not quiet — T1 still open):
+Neither engine wins every column in the in-repo fourth run (`bench/results/compare_pass2.json`, [[REPORT|REPORT.md]], 3 rounds, medians, load 15.7–88.6, GPU not quiet — T1 still open):
 
 | Prompt | Metric | llama.cpp Metal | MLX-LM | Faster baseline |
 | --- | --- | --- | --- | --- |
