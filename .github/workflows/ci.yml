@@ -1,33 +1,57 @@
+# Order: `format` on Linux, then the macOS build and the Sonar scan. A failed job stops the rest.
+# A pull request starts this once, when it is opened or marked ready for review; drafts and later
+# pushes start nothing. Comment `/ci` or `run ci` on the pull request to run it for the last commit
+# (ci-command.yml). GitHub does not count such a run on the pull request, so `manual-result` copies
+# its result to the commit.
 name: CI
 
 on:
   push:
     branches: [main]
   pull_request:
+    types: [opened, reopened, ready_for_review]
   workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
+  group: ci-${{ github.event_name == 'push' && github.ref || github.event.pull_request.head.label || format('{0}:{1}', github.repository_owner, github.ref_name) }}
   cancel-in-progress: true
 
 jobs:
-  build:
-    name: Build (macOS)
-    runs-on: macos-15
+  format:
+    name: Format
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
+    runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - name: Install pinned Zig
-        uses: jdx/mise-action@b44d12e7d0d8ee7461bb893e1b1993500433185b # v5.2.7
+        uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
         with:
-          version: "2026.11.14"
+          version: "2026.12.7"
       - name: Check formatting
         run: zig fmt --check build.zig src
+
+  build:
+    name: Build (macOS)
+    needs: [format]
+    runs-on: macos-26
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: write # stop the run when this job fails
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install pinned Zig
+        uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
+        with:
+          version: "2026.12.7"
       - name: Build release binary
         run: zig build --release=fast --summary all
       - name: Run unit tests
@@ -36,3 +60,25 @@ jobs:
       # errors in the shader source without them.
       - name: Compile Metal kernels
         run: xcrun -sdk macosx metal -c src/kernels.metal -o /dev/null
+
+      - if: failure()
+        uses: pyrlyn/ci/.github/actions/stop-run@6ef9d2e4bb1b1e1bcd3b33fad962d0de7e29d106
+
+  sonar:
+    needs: [format]
+    permissions:
+      contents: read
+      actions: write
+    uses: ./.github/workflows/sonar.yml
+    secrets:
+      SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+
+  manual-result:
+    name: manual result
+    needs: [format, build, sonar]
+    if: always() && github.event_name == 'workflow_dispatch'
+    permissions:
+      statuses: write
+    uses: pyrlyn/ci/.github/workflows/ci-report.yml@6ef9d2e4bb1b1e1bcd3b33fad962d0de7e29d106
+    with:
+      needs: ${{ toJSON(needs) }}

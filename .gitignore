@@ -7,3 +7,5 @@ zig-out/
 *.log
 bench/results/raw/
 .DS_Store
+.obsidian/workspace*.json
+.obsidian/cache

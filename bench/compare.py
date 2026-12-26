@@ -52,6 +52,7 @@ def main() -> None:
                       flush=True)
 
     report = {"rounds": args.rounds, "max_tokens": args.max_tokens, "prompts": {}}
+    reference = json.loads((ROOT / "results" / "mlx.json").read_text())["prompts"]
     for prompt in prompts:
         row = {}
         for engine in names:
@@ -66,9 +67,9 @@ def main() -> None:
             }
         row["tern"]["matches_mlx"] = all(r["matches_mlx"] for r in runs[prompt]["tern"])
         row["llama.cpp"]["text_equals_mlx"] = all(
-            r["same_chars_as_mlx"] == r["mlx_chars"] for r in runs[prompt]["llama.cpp"])
+            r["text"] == reference[prompt]["text"] for r in runs[prompt]["llama.cpp"])
         # The reference itself: every MLX-LM run must reproduce the stored reference tokens.
-        ref = json.loads((ROOT / "results" / "mlx.json").read_text())["prompts"][prompt]["tokens"]
+        ref = reference[prompt]["tokens"]
         row["mlx-lm"]["matches_reference"] = all(r["tokens"] == ref for r in runs[prompt]["mlx-lm"])
         report["prompts"][prompt] = row
     Path(args.out).write_text(json.dumps(report, indent=1))
