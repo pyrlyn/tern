@@ -73,7 +73,7 @@ pub const Policy = struct {
 
     /// Size of the next pass given that `room` tokens are still to be generated; 0 for none.
     pub fn size(self: *const Policy, room: u32) u32 {
-        if (self.cool != 0) return 0;
+        if (self.cool != 0 or self.count == 0) return 0;
         var l = self.level;
         while (l > 0 and self.sizes[l] > room) l -= 1;
         return if (self.sizes[l] <= room) self.sizes[l] else 0;
@@ -292,4 +292,9 @@ test "policy grows on full acceptance and pauses after a loss" {
     try std.testing.expectEqual(@as(u32, 1), p.cool);
     p.modelPass(2);
     try std.testing.expectEqual(@as(u32, 0), p.cool);
+}
+
+test "policy with count 0 returns size 0" {
+    const p = Policy{ .count = 0 };
+    try std.testing.expectEqual(@as(u32, 0), p.size(100));
 }
