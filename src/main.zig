@@ -24,6 +24,7 @@ extern "c" fn fopen(path: [*:0]const u8, mode: [*:0]const u8) ?*anyopaque;
 extern "c" fn fread(ptr: [*]u8, size: usize, n: usize, file: *anyopaque) usize;
 extern "c" fn fwrite(ptr: [*]const u8, size: usize, n: usize, file: *anyopaque) usize;
 extern "c" fn fclose(file: *anyopaque) c_int;
+extern "c" fn unlink(path: [*:0]const u8) c_int;
 
 fn now() f64 {
     return @as(f64, @floatFromInt(clock_gettime_nsec_np(8))) * 1e-9; // CLOCK_UPTIME_RAW
@@ -130,14 +131,30 @@ fn parseBoolFlag(value: []const u8) !bool {
     return error.InvalidFlagValue;
 }
 
+/// Reads the token ids file into `buf`. A file that does not fit is refused: cut at the end of
+/// the buffer, the prompt would lose its tail and could end in half a number.
+fn readIds(path: [*:0]const u8, buf: []u8) ![]const u8 {
+    const file = fopen(path, "rb") orelse return error.IdsOpenFailed;
+    defer _ = fclose(file);
+    const n = fread(buf.ptr, 1, buf.len, file);
+    if (n == buf.len) {
+        var extra: [1]u8 = undefined;
+        if (fread(&extra, 1, 1, file) != 0) return error.IdsFileTooLarge;
+    }
+    return buf[0..n];
+}
+
+/// Parses the decimal numbers in `text` into `out`. More numbers than `out` holds is an error,
+/// not a shorter list.
 fn parseIds(text: []const u8, out: []u32) !usize {
     var n: usize = 0;
     var i: usize = 0;
-    while (i < text.len and n < out.len) {
+    while (i < text.len) {
         if (text[i] < '0' or text[i] > '9') {
             i += 1;
             continue;
         }
+        if (n == out.len) return error.TooManyTokens;
         var v: u32 = 0;
         while (i < text.len and text[i] >= '0' and text[i] <= '9') : (i += 1) {
             const mul = std.math.mul(u32, v, 10) catch return error.InvalidTokenId;
@@ -345,12 +362,10 @@ fn profilePass(engine_in: Engine, path: [*:0]const u8, opt: Options, ids_path: [
     const ch = try Chain.init(&engine);
 
     var text: [1 << 16]u8 = undefined;
-    const ids_file = fopen(ids_path.ptr, "rb") orelse return error.IdsOpenFailed;
-    const text_len = fread(&text, 1, text.len, ids_file);
-    _ = fclose(ids_file);
+    const ids = try readIds(ids_path.ptr, &text);
     const tok = engine.tokens();
     const reps = 3;
-    const n_prompt: u32 = @intCast(try parseIds(text[0..text_len], tok[0 .. opt.engine.max_ctx - 2 * reps - 2]));
+    const n_prompt: u32 = @intCast(try parseIds(ids, tok[0 .. opt.engine.max_ctx - 2 * reps - 2]));
     if (n_prompt == 0) return error.EmptyPrompt;
     try validatePromptTokens(tok[0..n_prompt]);
     var pos: u32 = 0;
@@ -487,10 +502,8 @@ pub fn main(init: std.process.Init) !void {
 
     const tok = engine.tokens();
     var text: [1 << 16]u8 = undefined;
-    const ids_file = fopen(args[3].ptr, "rb") orelse return error.IdsOpenFailed;
-    const text_len = fread(&text, 1, text.len, ids_file);
-    _ = fclose(ids_file);
-    const n_prompt: u32 = @intCast(try parseIds(text[0..text_len], tok[0 .. max_ctx - 1]));
+    const ids = try readIds(args[3].ptr, &text);
+    const n_prompt: u32 = @intCast(try parseIds(ids, tok[0 .. max_ctx - 1]));
     if (n_prompt == 0) return error.EmptyPrompt;
     try validatePromptTokens(tok[0..n_prompt]);
     const n_gen = @min(try std.fmt.parseInt(u32, args[4], 10), max_ctx - n_prompt);
@@ -737,6 +750,7 @@ test "Options.parse rejects zero divisors and invalid boolean flags" {
     try std.testing.expectError(error.InvalidFlagValue, Options.parse(&(base ++ .{ "--gate", "" }), 5));
     try std.testing.expectError(error.InvalidFlagValue, Options.parse(&(base ++ .{ "--gate", "2" }), 5));
     try std.testing.expectError(error.InvalidTokenId, Options.parse(&(base ++ .{ "--eos", "99999999999" }), 5));
+    try std.testing.expectError(error.TooManyTokens, Options.parse(&(base ++ .{ "--eos", "1,2,3,4,5,6,7,8,9" }), 5));
 
     const ok = try Options.parse(&(base ++ .{ "--gdn-sg", "0", "--gate", "0", "--eos", "1,2" }), 5);
     try std.testing.expect(!ok.engine.gdn_sg);
@@ -754,6 +768,25 @@ test "parseIds rejects u32 overflow and validatePromptTokens rejects out-of-rang
     try std.testing.expectEqualSlices(u32, &.{ 0, 42, 248319 }, out[0..n]);
     try validatePromptTokens(out[0..n]);
     try std.testing.expectError(error.TokenOutOfRange, validatePromptTokens(&.{ 1, cfg.vocab }));
+}
+
+test "parseIds refuses more ids than fit instead of dropping the rest" {
+    var out: [2]u32 = undefined;
+    try std.testing.expectError(error.TooManyTokens, parseIds("1,2,3", &out));
+    try std.testing.expectEqual(@as(usize, 2), try parseIds("1, 2\n", &out));
+}
+
+test "readIds refuses a file longer than its buffer" {
+    const path = "/tmp/tern-readids-test.ids";
+    const body = "11,22,33";
+    const file = fopen(path, "wb") orelse return error.SkipZigTest;
+    _ = fwrite(body, 1, body.len, file);
+    _ = fclose(file);
+    defer _ = unlink(path);
+    var small: [body.len - 1]u8 = undefined;
+    try std.testing.expectError(error.IdsFileTooLarge, readIds(path, &small));
+    var exact: [body.len]u8 = undefined;
+    try std.testing.expectEqualStrings(body, try readIds(path, &exact));
 }
 
 test "prefillBatch respects prefill-batch cap below gemm_tile" {
