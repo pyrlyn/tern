@@ -1,3 +1,10 @@
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/logo-dark.svg">
+    <img src="assets/logo.svg" alt="tern logo" width="96" height="96">
+  </picture>
+</p>
+
 <h1><picture><source media="(prefers-color-scheme: dark)" srcset="brand/logo-dark.svg"><img src="brand/logo.svg" width="32" height="32" alt="" align="absmiddle"></picture> tern</h1>
 
 Inference runtime for ternary LLMs on Apple Silicon, written in Zig, with Metal compute kernels.
