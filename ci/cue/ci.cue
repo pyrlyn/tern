@@ -32,7 +32,7 @@ workflows: ci: {
 			}, {
 				name: "Install pinned Zig"
 				uses: shared.#Actions.mise.ref
-				with: version: "2026.12.7"
+				with: version: "2026.12.15"
 			}, {
 				name: "Check formatting"
 				run:  "zig fmt --check build.zig src"
@@ -53,7 +53,7 @@ workflows: ci: {
 			}, {
 				name: "Install pinned Zig"
 				uses: shared.#Actions.mise.ref
-				with: version: "2026.12.7"
+				with: version: "2026.12.15"
 			}, {
 				name: "Build release binary"
 				run:  "zig build --release=fast --summary all"
