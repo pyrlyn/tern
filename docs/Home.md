@@ -28,6 +28,7 @@ kernels. This note is the map of the vault.
 
 ## Design and plans
 
+- [[remaining-work]]: what is left to do, by priority, with links to the task cards.
 - [[backend-abstraction]]: design of the compile-time backend interface (not implemented).
 - [[cross-platform-plan]]: platforms, baselines and the speed bar for macOS, Linux and Windows.
 - [[zig-llm-inference-plan]]: the original plan tern grew out of, kept as a historical document.
