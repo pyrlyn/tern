@@ -11,3 +11,5 @@ bench/results/raw/
 .obsidian/cache
 ci/cue/.deps/
 __pycache__/
+.coverage
+coverage.xml

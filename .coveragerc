@@ -1,0 +1,8 @@
+[run]
+branch = True
+relative_files = True
+source =
+    tools
+    bench
+omit =
+    */test_*.py

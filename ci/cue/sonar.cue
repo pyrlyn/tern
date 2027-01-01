@@ -29,6 +29,17 @@ workflows: sonar: {
 				"persist-credentials": false
 			}
 		}, {
+			name: "Run the Python tests and collect coverage"
+			run: """
+				python3 -m venv "$RUNNER_TEMP/coverage-venv"
+				python="$RUNNER_TEMP/coverage-venv/bin/python"
+				"$python" -m pip install --quiet --disable-pip-version-check numpy==2.5.3 coverage==7.10.6
+				"$python" -m coverage run -m unittest discover tools
+				"$python" -m coverage run --append -m unittest discover bench
+				"$python" -m coverage report --show-missing
+				"$python" -m coverage xml
+				"""
+		}, {
 			name: "SonarQube Cloud analysis"
 			uses: shared.#Actions.sonar.ref
 			env: SONAR_TOKEN: "${{ secrets.SONAR_TOKEN }}"
