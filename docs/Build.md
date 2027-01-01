@@ -39,9 +39,17 @@ zig build test
 ```
 
 The test step compiles [src/draft.zig](../src/draft.zig) alone: the prompt lookup, the depth
-policy and the gate of speculative decoding. These tests need neither a model nor a GPU. The
+policy and the gate of speculative decoding. It compiles [src/model.zig](../src/model.zig) alone
+too: the two versions of the weight file. These tests need neither a model nor a GPU. The
 rest of the engine is checked by generating tokens and comparing them with the MLX-LM reference
 ([[Usage#Benchmarks]]).
+
+The converter and the writer of the weight file have their own tests, which need Python with
+NumPy but no model. CI does not run them:
+
+```bash
+python -m unittest discover tools
+```
 
 ## Format
 

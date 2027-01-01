@@ -36,6 +36,7 @@ Draft model, Qwen3.5-0.8B in MLX 4-bit (only needed for `--draft`):
 | --- | --- |
 | `--src` | `~/.lmstudio/models/prism-ml/Ternary-Bonsai-27B-mlx-2bit` |
 | `--out` | `models/bonsai27b.tern` |
+| `--format` | `1`; `2` adds a model description ([[tern-format]]) |
 
 The converter accepts two quantizations: 2 bits with groups of 128 weights, and 4 bits with
 groups of 64. It stops with an assertion on anything else. `models/` is ignored by git.
