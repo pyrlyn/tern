@@ -19,6 +19,7 @@ kernels. This note is the map of the vault.
 ## How it works
 
 - [[Architecture]]: components, the path of a token, speculative decoding, the `.tern` file.
+- [[tern-format]]: the two versions of the `.tern` file, byte by byte.
 - [[Modules]]: one section per source file and tool, with entry points.
 
 ## Measurements and research

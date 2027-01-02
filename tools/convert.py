@@ -16,7 +16,9 @@ What changes relative to the MLX layout:
   * tied embeddings: the head entries point at the embedding table, nothing is copied;
   * exp(A_log) is precomputed in float32.
 
-Usage: python tools/convert.py [--src <mlx model dir>] [--out models/bonsai27b.tern]
+`--format 2` writes the same tensors with a model description (docs/tern-format.md).
+
+Usage: python tools/convert.py [--src <mlx model dir>] [--out models/bonsai27b.tern] [--format 2]
        python tools/convert.py --src models/qwen3.5-0.8b-4bit --out models/qwen35-08b.tern
 """
 
@@ -27,10 +29,9 @@ from pathlib import Path
 
 import numpy as np
 
-PAGE = 16384
-MAGIC = b"TERN0001"
-ENTRY = struct.Struct("<48sQQIII4x")  # name, offset, nbytes, rows, cols, dtype
-DT_U32, DT_F16, DT_F32 = 0, 1, 2
+import tern_format
+from tern_format import DT_F16, DT_F32, DT_U32
+
 DEFAULT_SRC = Path.home() / ".lmstudio/models/prism-ml/Ternary-Bonsai-27B-mlx-2bit"
 
 
@@ -59,10 +60,24 @@ def half(a: np.ndarray, what: str) -> np.ndarray:
     return out
 
 
+def describe(top: dict, cfg: dict) -> dict:
+    """The model description of a version 2 file."""
+    eos = top.get("eos_token_id", cfg.get("eos_token_id"))
+    return {
+        "architecture": cfg.get("model_type") or top["model_type"],
+        "hidden": cfg["hidden_size"],
+        "inter": cfg["intermediate_size"],
+        "vocab": cfg["vocab_size"],
+        "layers": [{"kind": kind} for kind in cfg["layer_types"]],
+        "eos_tokens": eos if isinstance(eos, list) else [] if eos is None else [eos],
+    }
+
+
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--src", default=str(DEFAULT_SRC))
     ap.add_argument("--out", default="models/bonsai27b.tern")
+    ap.add_argument("--format", type=int, choices=(1, 2), default=1, help="version of the .tern file")
     args = ap.parse_args()
 
     src_dir = Path(args.src)
@@ -134,28 +149,10 @@ def main() -> None:
         assert cfg.get("tie_word_embeddings", top.get("tie_word_embeddings")), "no lm_head"
         aliases += [("head.w", "embed.w"), ("head.s", "embed.s"), ("head.b", "embed.b")]
 
-    header_len = len(MAGIC) + 8 + ENTRY.size * (len(tensors) + len(aliases))
-    offset = -(-header_len // PAGE) * PAGE
-    entries = []
-    for name, dtype, arr in tensors:
-        rows = arr.shape[0]
-        cols = arr.size // rows
-        entries.append(ENTRY.pack(name.encode(), offset, arr.nbytes, rows, cols, dtype))
-        offset += -(-arr.nbytes // PAGE) * PAGE
-    names = [t[0] for t in tensors]
-    for name, target in aliases:
-        target_entry = ENTRY.unpack(entries[names.index(target)])
-        entries.append(ENTRY.pack(name.encode(), *target_entry[1:]))
-
     out = Path(args.out)
-    out.parent.mkdir(parents=True, exist_ok=True)
-    with open(out, "wb") as f:
-        f.write(MAGIC + struct.pack("<II", len(entries), PAGE) + b"".join(entries))
-        for (name, dtype, arr), entry in zip(tensors, entries):
-            f.seek(ENTRY.unpack(entry)[1])
-            f.write(arr.tobytes())
-        f.truncate(offset)
-    print(f"{out}: {len(entries)} tensors, {offset / 1e9:.2f} GB, {bits}-bit")
+    description = describe(top, cfg) if args.format == 2 else None
+    count, size = tern_format.write(out, args.format, tensors, aliases, description)
+    print(f"{out}: {count} tensors, {size / 1e9:.2f} GB, {bits}-bit")
 
 
 if __name__ == "__main__":

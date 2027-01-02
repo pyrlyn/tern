@@ -10,3 +10,6 @@ bench/results/raw/
 .obsidian/workspace*.json
 .obsidian/cache
 ci/cue/.deps/
+__pycache__/
+.coverage
+coverage.xml

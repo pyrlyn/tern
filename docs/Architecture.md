@@ -42,8 +42,9 @@ flowchart LR
 
 ## The .tern file
 
-The engine reads a flat weight file written by the converter. The layout is fixed by
-`tools/convert.py` and read by `File.open_` in `src/model.zig`:
+The engine reads a flat weight file written by the converter and read by `File.open_` in
+`src/model.zig`. [[tern-format]] describes both versions of the format. Version 1, which the
+converter writes unless told otherwise:
 
 - An 8-byte magic `TERN0001`, a 32-bit entry count and the 32-bit page size.
 - A table of 80-byte entries from byte 16: a 48-byte name, the byte offset, the byte length,

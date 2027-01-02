@@ -80,15 +80,16 @@ Depends on the `objc`, `Foundation` and `Metal` system libraries.
 ## src/model.zig
 
 - `cfg` and `cfg_draft`: the shapes of the main and the draft model as compile-time constants.
-- `File.open_` maps a `.tern` file read-only and checks the magic; `File.find` and
-  `File.findFmt` look a tensor up by name and return its offset, rows and columns
-  ([[Architecture#The .tern file]]).
+- `File.open_` maps a `.tern` file of version 1 or 2 read-only and checks its header;
+  `File.find` and `File.findFmt` look a tensor up by name and return its offset, rows, columns
+  and data type; `Tensor.expertOffset` gives the place of one expert ([[tern-format]]).
+- `File.shape` parses the model description of a version 2 file into a `Shape`.
 
 Depends on the C library (`open`, `lseek`, `mmap`).
 
 ## src/draft.zig
 
-The part of speculative decoding that needs no GPU, and the only file with unit tests
+The part of speculative decoding that needs no GPU, with its unit tests
 ([[Build#Test]]).
 
 - `find` and `fill`: prompt lookup and writing the draft continuation.
@@ -109,6 +110,11 @@ Depends on `engine.zig` and `metal.zig`.
 
 Converter from an MLX model directory to a `.tern` file, for the 2-bit main model and the 4-bit
 draft model ([[Usage#Convert a model]]). Needs Python with NumPy.
+
+## tools/tern_format.py
+
+Writes versions 1 and 2 of the file, with the expert slabs of version 2 ([[tern-format]]).
+`tools/test_tern_format.py` checks it and the converter ([[Build#Test]]).
 
 ## bench/
 

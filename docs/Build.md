@@ -39,9 +39,21 @@ zig build test
 ```
 
 The test step compiles [src/draft.zig](../src/draft.zig) alone: the prompt lookup, the depth
-policy and the gate of speculative decoding. These tests need neither a model nor a GPU. The
+policy and the gate of speculative decoding. It compiles [src/model.zig](../src/model.zig) alone
+too: the two versions of the weight file. These tests need neither a model nor a GPU. The
 rest of the engine is checked by generating tokens and comparing them with the MLX-LM reference
 ([[Usage#Benchmarks]]).
+
+The converter, the writer of the weight file and the comparison driver have their own tests, which
+need Python with NumPy but no model:
+
+```bash
+python -m unittest discover tools
+python -m unittest discover bench
+```
+
+CI runs them under `coverage` 7.10.6 ([.coveragerc](../.coveragerc)) in
+[sonar.yml](../.github/workflows/sonar.yml) and passes the report to the SonarQube Cloud scan.
 
 ## Format
 
